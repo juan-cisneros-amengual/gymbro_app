@@ -3,7 +3,7 @@
 GymBro is a mobile-first web app that helps gym users **find training partners** and **check real-time occupancy by zone**.
 Human-Computer Interaction · Universidad Francisco de Vitoria · 2026/2027.
 
-**Live demo:** https://YOUR-USER.github.io/gymbro/
+**Live demo:** https://juan-cisneros-amengual.github.io/gymbro_app/
 **Figma prototype:** https://www.figma.com/proto/hc0aHTmllQn5ZjLTu2ruA4/Gymbro-Final-model
 
 ## Critical tasks covered
@@ -16,6 +16,8 @@ Human-Computer Interaction · Universidad Francisco de Vitoria · 2026/2027.
 | T11 | Report zone occupancy (validation, 2-min cooldown, 5-s undo) | Zone detail → Report Status |
 | T04 | Find and message a partner (filters, invitation, chat) | Partners → Send Chat Invitation → Chats |
 | T05 | Propose and confirm a session (date/time/workout validation) | Chat → Propose Session |
+| T06 | Modify a session (form pre-filled, old → new shown until the partner accepts) | Chat → proposal card → Modify |
+| T07 | Cancel a session (optional reason, confirmation, partner notified) | Chat → proposal card → Cancel |
 
 ## For usability testing
 
@@ -43,6 +45,11 @@ Open `index.html` in any modern browser, or use the live demo. Best viewed on a 
 - Adjustable text size, keyboard navigation, focus-trapping dialogs, screen-reader error announcements
 - Live updates can be paused; reduced-motion respected
 - Confirmations combine visual feedback with vibration (on supported devices)
+
+## Changes in v3.1 (Practice 3)
+
+- **New: T06 Update activity.** Every session proposal has a *Modify* button. The form opens with the current date, time and workout; sending without changes shows "Nothing has changed". The card shows the old and new values (e.g. 18:00 → 19:00) as *Waiting for reply* until the partner accepts.
+- **New: T07 Cancel activity.** *Cancel* opens a confirmation with the session details, an optional reason and "Keep session" as the default. The card stays in the chat as *Cancelled* and the partner is notified.
 
 ## Changes in v3 (Practice 3)
 

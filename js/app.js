@@ -28,7 +28,10 @@
     reportTarget: null,
     returnFocus: null,
     currentChat: null,
-    undo: null                 // last report, can be undone for 5 seconds (iteration 2)
+    undo: null,                // last report, can be undone for 5 seconds (iteration 2)
+    proposalSeq: 0,            // ids for session proposals (T05)
+    editingProposal: null,     // proposal being modified (T06)
+    cancellingProposal: null   // proposal being cancelled (T07)
   };
 
   var REPORT_COOLDOWN_MS = 2 * 60 * 1000;
@@ -497,15 +500,71 @@
     return null;
   }
 
+  var STATUS = {
+    pending: ["is-moderate", "Waiting for reply"],
+    accepted: ["is-free", "Accepted"],
+    cancelled: ["is-cancelled", "Cancelled"]
+  };
+
   function messageHtml(m) {
     if (m.type === "proposal") {
-      var accepted = m.status === "accepted";
-      return '<li class="msg msg--proposal"><strong>Session proposal</strong>' +
-        esc(m.dateLabel) + " - " + esc(m.time) + "<br>" + esc(m.workout) +
-        '<br><span class="proposal-state ' + (accepted ? "is-free" : "is-moderate") + '"><span class="dot"></span>' +
-        (accepted ? "Accepted" : "Waiting for reply") + "</span><time>" + esc(m.sentAt) + "</time></li>";
+      var st = STATUS[m.status], cancelled = m.status === "cancelled";
+      // T06 feedback: while an update is pending, show old -> new values
+      var ch = m.changes || {};
+      var dateTxt = ch.dateLabel ? esc(ch.dateLabel) + " → " + esc(m.dateLabel) : esc(m.dateLabel);
+      var timeTxt = ch.time ? esc(ch.time) + " → " + esc(m.time) : esc(m.time);
+      var workTxt = ch.workout ? esc(ch.workout) + " → " + esc(m.workout) : esc(m.workout);
+      return '<li class="msg msg--proposal' + (cancelled ? " is-cancelled" : "") + '" id="prop-' + m.id + '" tabindex="-1">' +
+        "<strong>" + (m.updated ? "Session update" : "Session proposal") + "</strong>" +
+        dateTxt + " - " + timeTxt + "<br>" + workTxt +
+        '<br><span class="proposal-state ' + st[0] + '"><span class="dot"></span>' + st[1] + "</span>" +
+        (cancelled && m.reason ? '<span class="proposal-reason">Reason: ' + esc(m.reason) + "</span>" : "") +
+        (cancelled ? "" :
+          '<span class="proposal-actions">' +
+            '<button type="button" data-modify-proposal="' + m.id + '" aria-label="Modify session on ' + esc(m.dateLabel) + " at " + esc(m.time) + '">' + icon("edit") + "Modify</button>" +
+            '<button type="button" class="is-danger" data-cancel-proposal="' + m.id + '" aria-label="Cancel session on ' + esc(m.dateLabel) + " at " + esc(m.time) + '">' + icon("x") + "Cancel</button>" +
+          "</span>") +
+        "<time>" + esc(m.sentAt) + "</time></li>";
     }
+    if (m.from === "system") return '<li class="msg msg--system">' + esc(m.text) + "</li>";
     return '<li class="msg msg--' + m.from + '">' + esc(m.text) + "<time>" + esc(m.time) + "</time></li>";
+  }
+
+  function proposalById(chat, id) {
+    for (var i = 0; i < chat.messages.length; i++) if (chat.messages[i].id === id) return chat.messages[i];
+    return null;
+  }
+
+  function rerenderMessages(chatId) {
+    var list = $("#messages");
+    if (state.currentChat === chatId && list) {
+      list.innerHTML = chatById(chatId).messages.map(messageHtml).join("");
+      hydrateIcons(list);
+    }
+  }
+
+  function focusProposal(id) {
+    var card = $("#prop-" + id);
+    if (!card) return;
+    var btn = card.querySelector("[data-modify-proposal]");
+    (btn || card).focus();
+  }
+
+  /* Simulated partner reply: accepts after 2.5 s unless the proposal changed in the meantime */
+  function simulateAccept(chatId, msg, text) {
+    var v = msg.version;
+    setTimeout(function () {
+      if (msg.version !== v || msg.status !== "pending") return;
+      msg.status = "accepted";
+      msg.changes = null;
+      rerenderMessages(chatId);
+      var c = chatById(chatId);
+      var reply = { from: "them", text: text, time: hhmm(new Date()) };
+      if (state.currentChat === chatId) appendMessage(reply);
+      else c.messages.push(reply);
+      toast(c.name + (msg.updated ? " accepted the update" : " accepted your session"));
+      buzz([60, 40, 60]);
+    }, 2500);
   }
 
   function renderChat(id) {
@@ -533,6 +592,7 @@
     var list = $("#messages");
     if (list) {
       list.insertAdjacentHTML("beforeend", messageHtml(m));
+      hydrateIcons(list.lastElementChild);
       list.lastElementChild.scrollIntoView({ block: "end", behavior: "smooth" });
     }
   }
@@ -545,17 +605,27 @@
     return d;
   }
 
-  function openPropose(opener) {
+  function openPropose(opener, editing) {
     var c = chatById(state.currentChat);
     var form = $("#propose-form");
     form.reset();
     ["date", "time", "workout"].forEach(function (f) { setFieldError(f, ""); });
+    $("#err-propose").textContent = "";
+    state.editingProposal = editing ? editing.id : null;
+    $("#propose-title").textContent = editing ? "Modify session" : "Propose a session";
+    $("#propose-submit-label").textContent = editing ? "Send update" : "Send Proposal";
     $("#propose-sub").textContent = "with " + c.name;
     var today = startOfDay(new Date());
     var max = new Date(today); max.setDate(max.getDate() + 30);
     $("#p-date").min = isoDate(today);
     $("#p-date").max = isoDate(max);
-    if (c.id === "jason") {
+    if (editing) {
+      // T06: the form opens with the current date, time and workout
+      $("#p-date").value = editing.dateIso;
+      $("#p-time").value = editing.time;
+      $("#p-workout").value = editing.workout;
+      $("#propose-hint").textContent = "Change what you need. " + c.name + " will see the old and the new values and has to accept again.";
+    } else if (c.id === "jason") {
       // Flexibility: pre-fill the slot both users share (from the match reason)
       $("#p-date").value = isoDate(nextWednesday());
       $("#p-time").value = "14:00";
@@ -614,27 +684,78 @@
 
     var c = chatById(state.currentChat);
     var d = parseIsoDate(values.date);
-    var msg = { type: "proposal", dateLabel: niceDate(d), time: values.time, workout: values.workout, status: "pending", sentAt: hhmm(new Date()) };
+    var chatId = c.id;
+
+    if (state.editingProposal) {
+      // ---- T06 Update activity ----
+      var p = proposalById(c, state.editingProposal);
+      if (p.dateIso === values.date && p.time === values.time && p.workout === values.workout) {
+        $("#err-propose").textContent = "Nothing has changed. Change the date, time or workout, or close this window.";
+        $("#p-time").focus();
+        return;
+      }
+      var newLabel = niceDate(d);
+      p.changes = {
+        dateLabel: p.dateIso !== values.date ? p.dateLabel : null,
+        time: p.time !== values.time ? p.time : null,
+        workout: p.workout !== values.workout ? p.workout : null
+      };
+      p.dateIso = values.date; p.dateLabel = newLabel; p.time = values.time; p.workout = values.workout;
+      p.status = "pending"; p.updated = true; p.version++; p.sentAt = hhmm(new Date());
+      state.editingProposal = null;
+      state.returnFocus = null;
+      closeDialog($("#propose-dialog"), true);
+      rerenderMessages(chatId);
+      focusProposal(p.id);
+      toast("Update sent. " + c.name + " has to accept the new details");
+      buzz(80);
+      simulateAccept(chatId, p, "OK, the new plan works for me: " + values.time + "!");
+      return;
+    }
+
+    var msg = { type: "proposal", id: "p" + (++state.proposalSeq), dateIso: values.date, dateLabel: niceDate(d),
+      time: values.time, workout: values.workout, status: "pending", version: 0, sentAt: hhmm(new Date()) };
     closeDialog($("#propose-dialog"));
     appendMessage(msg);
     state.sessionsProposed++;
     toast("Proposal sent to " + c.name);
     buzz(80);
-
     // Simulated reply so the user sees the state change (pending -> accepted)
+    simulateAccept(chatId, msg, "Works for me, see you at " + values.time + "!");
+  });
+
+  /* ---------- T07 Cancel activity: optional reason + confirmation ---------- */
+
+  function openCancel(id, opener) {
+    var c = chatById(state.currentChat);
+    var p = proposalById(c, id);
+    state.cancellingProposal = id;
+    $("#cancel-form").reset();
+    $("#cancel-text").textContent = p.workout + " · " + p.dateLabel + " · " + p.time + " with " + c.name +
+      ". " + c.name + " will be notified.";
+    openDialog($("#cancel-dialog"), opener);
+    $("#cancel-keep").focus();                       // safe default: keeping the session
+  }
+
+  $("#cancel-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var c = chatById(state.currentChat);
+    var p = proposalById(c, state.cancellingProposal);
+    var reason = $("#cancel-reason").value;
+    p.status = "cancelled"; p.reason = reason; p.changes = null; p.version++;
+    state.cancellingProposal = null;
+    state.returnFocus = null;
+    closeDialog($("#cancel-dialog"), true);
+    c.messages.push({ from: "system", text: "You cancelled the session. " + c.name + " has been notified." });
+    rerenderMessages(c.id);
+    var card = $("#prop-" + p.id); if (card) card.focus();
+    toast("Session cancelled. " + c.name + " has been notified");
+    buzz([60, 40, 60]);
     var chatId = c.id;
     setTimeout(function () {
-      msg.status = "accepted";
-      if (state.currentChat === chatId && $("#messages")) {
-        var list = $("#messages");
-        list.innerHTML = chatById(chatId).messages.map(messageHtml).join("");
-      }
-      var reply = { from: "them", text: "Works for me, see you at " + values.time + "!", time: hhmm(new Date()) };
-      if (state.currentChat === chatId) appendMessage(reply);
-      else chatById(chatId).messages.push(reply);
-      toast(c.name + " accepted your session");
-      buzz([60, 40, 60]);
-    }, 2500);
+      var reply = { from: "them", text: "No problem, let's find another day!", time: hhmm(new Date()) };
+      if (state.currentChat === chatId) appendMessage(reply); else chatById(chatId).messages.push(reply);
+    }, 1800);
   });
 
   /* ---------- Profile ---------- */
@@ -816,6 +937,10 @@
       if (art) art.closest(".match").querySelector(".btn").focus();
     } else if ((t = e.target.closest("#propose-btn"))) {
       openPropose(t);
+    } else if ((t = e.target.closest("[data-modify-proposal]"))) {
+      openPropose(t, proposalById(chatById(state.currentChat), t.getAttribute("data-modify-proposal")));
+    } else if ((t = e.target.closest("[data-cancel-proposal]"))) {
+      openCancel(t.getAttribute("data-cancel-proposal"), t);
     } else if ((t = e.target.closest("#edit-profile"))) {
       ONB.startEdit();
     } else if ((t = e.target.closest("#logout-btn"))) {
@@ -863,6 +988,7 @@
     if (e.target.closest && e.target.closest("#propose-form")) {
       var f = e.target.name;
       if (FIELD_IDS[f]) setFieldError(f, "");
+      $("#err-propose").textContent = "";
     }
   });
 

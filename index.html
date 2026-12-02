@@ -153,7 +153,33 @@
         </select>
         <p class="field-error" id="err-workout"></p>
       </div>
-      <button type="submit" class="btn btn--primary">Send Proposal <span data-icon="arrow"></span></button>
+      <p class="field-error" id="err-propose" role="alert"></p>
+      <button type="submit" class="btn btn--primary"><span id="propose-submit-label">Send Proposal</span> <span data-icon="arrow"></span></button>
+    </form>
+  </dialog>
+
+  <!-- Cancel a session (T07): optional reason + confirmation, partner is notified -->
+  <dialog id="cancel-dialog" class="modal" aria-labelledby="cancel-title" aria-describedby="cancel-text">
+    <form id="cancel-form" novalidate>
+      <div class="modal__head">
+        <div>
+          <h2 id="cancel-title" class="modal__title">Cancel this session?</h2>
+          <p class="modal__sub" id="cancel-text"></p>
+        </div>
+        <button type="button" class="icon-btn" data-close aria-label="Close without cancelling"><span data-icon="x"></span></button>
+      </div>
+      <div class="field">
+        <label for="cancel-reason">Reason <span class="optional">(optional)</span></label>
+        <select id="cancel-reason" name="reason">
+          <option value="">No reason</option>
+          <option>Something came up</option>
+          <option>My schedule changed</option>
+          <option>I'm ill or injured</option>
+          <option>Other</option>
+        </select>
+      </div>
+      <button type="button" class="btn btn--outline" id="cancel-keep" data-close>Keep session</button>
+      <button type="submit" class="btn btn--danger"><span data-icon="x"></span>Yes, cancel session</button>
     </form>
   </dialog>
 
